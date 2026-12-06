@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
 import { assertTrustedSender } from "../desktop/ipc-security.js";
+import type { OptimizeResponse } from "../src/types.js";
 
 const require = createRequire(import.meta.url);
 const directories: string[] = [];
@@ -17,7 +18,11 @@ afterEach(async () => {
 });
 
 /** Runs the actual main-process functions without initializing Electron or touching user data. */
-async function mainHarness() {
+async function mainHarness(
+  optimize = async (_input: string): Promise<OptimizeResponse> => {
+    throw new Error("隔离测试没有接入 Trae");
+  },
+) {
   const directory = runtimeDirectory("refiner-main-test-");
   directories.push(directory);
   const filename = path.join(directory, "settings.json");
@@ -44,6 +49,7 @@ async function mainHarness() {
     },
   };
   const electron = {
+    Notification: { isSupported: () => false },
     clipboard: {
       readText: () => clipboardText,
       writeText: (text: string) => {
@@ -71,7 +77,7 @@ async function mainHarness() {
     cache.set(file, module);
     let source = fs.readFileSync(file, "utf8");
     if (file === path.resolve("desktop", "main.ts"))
-      source += `\nObject.assign(exports, { updateSettings, settingsSnapshot, persistWindowPosition, setupIpc, configure(p, w) {settingsPath=p; mainWindow=w; clipboardController=createClipboardController({clipboard, optimize: async () => {throw new Error('隔离测试没有接入 Trae');}});} });`;
+      source += `\nObject.assign(exports, { updateSettings, settingsSnapshot, persistWindowPosition, setupIpc, configure(p, w, optimize) {settingsPath=p; mainWindow=w; clipboardController=createClipboardController({clipboard, optimize});} });`;
     const code = ts.transpileModule(source, {
       compilerOptions: {
         module: ts.ModuleKind.CommonJS,
@@ -117,11 +123,11 @@ async function mainHarness() {
     return module.exports;
   };
   const main = load("desktop/main.ts");
-  main.configure(filename, {
-    isDestroyed: () => false,
-    setAlwaysOnTop,
-    webContents: contents,
-  });
+  main.configure(
+    filename,
+    { isDestroyed: () => false, setAlwaysOnTop, webContents: contents },
+    optimize,
+  );
   return {
     main,
     filename,
@@ -132,6 +138,7 @@ async function mainHarness() {
     contents,
     handlers,
     clipboardText: () => clipboardText,
+    setClipboard: electron.clipboard.writeText,
     fail: () => {
       failWrite = true;
     },
@@ -262,6 +269,54 @@ describe("main-process settings transactions", () => {
         "窗口视图无效",
       );
   });
+
+  it.each([
+    ["optimizer:optimize", "编辑器内容", ""],
+    ["clipboard:optimize", "剪贴板内容", "剪贴板内容"],
+  ])(
+    "copies successful results through %s",
+    async (channel, input, initial) => {
+      let finish!: (result: OptimizeResponse) => void;
+      const optimize = vi.fn(
+        () => new Promise<OptimizeResponse>((resolve) => (finish = resolve)),
+      );
+      const h = await mainHarness(optimize);
+      h.main.setupIpc();
+      h.contents.mainFrame.url = pathToFileURL(
+        path.join(process.cwd(), "desktop/renderer/index.html"),
+      ).href;
+      const event = { sender: h.contents, senderFrame: h.contents.mainFrame };
+      h.setClipboard(initial);
+      if (channel === "clipboard:optimize") {
+        await expect(h.handlers.get(channel)!(event, "旧内容")).rejects.toThrow(
+          "剪贴板已变化",
+        );
+        expect(optimize).not.toHaveBeenCalled();
+      }
+      const pending = h.handlers.get(channel)!(event, input);
+      expect(optimize).toHaveBeenCalledExactlyOnceWith(input);
+      h.setClipboard("请求期间复制的内容");
+      finish({
+        optimized: "优化结果",
+        metrics: {
+          inputChars: input.length,
+          outputChars: 4,
+          expansionRatio: 4 / input.length,
+          durationMs: 1,
+          tokenUsage: 1,
+        },
+        traceId: "synthetic",
+      });
+      const { operationId } = await pending;
+      expect(h.clipboardText()).toBe("优化结果");
+      expect(
+        h.handlers.get("clipboard:undo")!(event, operationId),
+      ).toMatchObject({
+        restored: true,
+      });
+      expect(h.clipboardText()).toBe("请求期间复制的内容");
+    },
+  );
 });
 
 describe("IPC origin boundary", () => {

@@ -72,16 +72,11 @@ async function ui(overrides: Partial<DesktopBridge> = {}) {
   const bridge = {
     optimizer: {
       health: vi.fn(async () => ({ ok: true, authenticated: true })),
-      optimize: vi.fn(async () => response()),
+      optimize: vi.fn((source: string) => clipboard.optimize(source)),
     },
     clipboard: {
       copy: vi.fn(async (text: string) => clipboard.copy(text)),
-      optimize: vi.fn(async (source: string) => ({
-        source,
-        response: response(),
-        operationId: 1,
-        clipboardUpdated: true,
-      })),
+      optimize: vi.fn((source: string) => clipboard.optimize(source)),
       undo: vi.fn(async (id?: number) => clipboard.undo(id)),
     },
     settings: {
@@ -304,13 +299,16 @@ describe("renderer behavior with the real compiled UI", () => {
     const h = await ui();
     await choose(h, "dual-layer");
     h.input("学习草稿");
+    h.externalCopy("剪贴板源");
     h.events.onShortcutOptimizeRequested!("剪贴板源");
     await tick();
     expect(h.bridge.thinking.copy).toHaveBeenCalledTimes(1);
     expect(h.bridge.clipboard.optimize).toHaveBeenCalledWith("剪贴板源");
+    expect(h.clipboardText()).toBe("优化结果");
     h.action.click();
     await tick();
     expect(h.editor.value).toBe("学习草稿");
+    expect(h.clipboardText()).toBe("剪贴板源");
     expect(h.action.textContent).toContain("优化");
   });
 
@@ -409,7 +407,7 @@ describe("renderer behavior with the real compiled UI", () => {
     const optimize = vi
       .fn()
       .mockRejectedValueOnce(new Error("网络不可用"))
-      .mockResolvedValue(response());
+      .mockResolvedValue({ response: response(), operationId: 1 });
     const h = await ui({
       optimizer: { health: vi.fn(async () => ({ ok: true }) as any), optimize },
     });
@@ -447,9 +445,11 @@ describe("renderer behavior with the real compiled UI", () => {
     await tick();
     expect(h.bridge.optimizer.optimize).toHaveBeenCalledWith("新草稿");
     expect(h.editor.value).toBe("优化结果");
+    expect(h.clipboardText()).toBe("优化结果");
     h.action.click();
     await tick();
     expect(h.editor.value).toBe("新草稿");
+    expect(h.clipboardText()).toBe("之前复制的内容");
   });
 
   it("switches from undo to optimize after editing a result; respects Shift Enter and IME", async () => {
@@ -491,9 +491,7 @@ describe("renderer behavior with the real compiled UI", () => {
     h.events.onShortcutOptimizeRequested!("其他内容");
     expect(optimize).toHaveBeenCalledTimes(1);
     resolve({
-      source: "剪贴板源",
       response: response(),
-      clipboardUpdated: true,
       operationId: 7,
     });
     await tick();
@@ -519,7 +517,7 @@ describe("renderer behavior with the real compiled UI", () => {
     h.input("最初内容");
     h.action.click();
     h.input("较新的内容");
-    resolve(response());
+    resolve({ response: response(), operationId: 1 });
     await tick();
     expect(h.editor.value).toBe("较新的内容");
     h.events.onClipboardRestored!({
@@ -530,23 +528,15 @@ describe("renderer behavior with the real compiled UI", () => {
     expect(h.editor.value).toBe("较新的内容");
   });
 
-  it("retains the optimization result when clipboard replacement was skipped", async () => {
-    const h = await ui({
-      clipboard: {
-        copy: vi.fn(async () => ({ operationId: 1 })),
-        optimize: vi.fn(async (source) => ({
-          source,
-          response: response(),
-          operationId: 1,
-          clipboardUpdated: false,
-        })),
-        undo: vi.fn(async () => ({ restored: false })),
-      },
-    });
-    h.events.onShortcutOptimizeRequested!("源");
+  it("reports that the result was copied even when a newer draft is kept", async () => {
+    const h = await ui();
+    h.input("最初内容");
+    h.action.click();
+    h.input("较新的内容");
     await tick();
-    expect(h.editor.value).toBe("优化结果");
-    expect(h.status.textContent).toContain("未覆盖");
+    expect(h.editor.value).toBe("较新的内容");
+    expect(h.clipboardText()).toBe("优化结果");
+    expect(h.status.textContent).toContain("已复制到剪贴板");
   });
 
   it("traps settings keyboard focus and displays full error detail on demand", async () => {

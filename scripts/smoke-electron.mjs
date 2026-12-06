@@ -141,8 +141,14 @@ async function run() {
           copied = text;
         },
       },
-      optimize: async () => {
-        throw new Error("隔离适配器没有接入真实 Trae");
+      optimize: async (text) => {
+        requests++;
+        assert.equal(text, "请优化这段测试文字");
+        return {
+          optimized: "请清晰改写这段测试文字，保持原意。",
+          metrics: {},
+          traceId: "synthetic-trae-adapter",
+        };
       },
     });
     let layout = { view: "editor", side: "below", height: 176 };
@@ -192,15 +198,8 @@ async function run() {
         });
         return layout;
       },
-      [IPC_CHANNELS.optimizerOptimize]: (_event, text) => {
-        requests++;
-        assert.equal(text, "请优化这段测试文字");
-        return {
-          optimized: "请清晰改写这段测试文字，保持原意。",
-          metrics: {},
-          traceId: "synthetic-trae-adapter",
-        };
-      },
+      [IPC_CHANNELS.optimizerOptimize]: (_event, text) =>
+        clipboardController.optimize(text),
       [IPC_CHANNELS.windowHide]: () => {},
     };
     for (const [channel, handler] of Object.entries(handlers))
@@ -229,6 +228,7 @@ async function run() {
       "document.querySelector('#action-button').dataset.mode==='undo'",
     );
     assert.equal(requests, 1);
+    assert.equal(copied, "请清晰改写这段测试文字，保持原意。");
     await assertLayout("ordinary-result");
     await click("#action-button");
     await until(
@@ -238,6 +238,7 @@ async function run() {
       await js("document.querySelector('#editor').value"),
       "请优化这段测试文字",
     );
+    assert.equal(copied, "隔离适配器的原剪贴板");
     for (const method of THINKING_METHODS) {
       const source = "解释数据库索引，保留 ${table_name} 和 /project/index.ts";
       await input(source);

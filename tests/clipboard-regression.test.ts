@@ -69,31 +69,39 @@ describe("clipboard ownership", () => {
     expect(controller.undo(first.operationId).restored).toBe(true);
     expect(text).toBe("原剪贴板");
   });
-  it("does not overwrite a newer copy while awaiting the backend", async () => {
-    let text = "  source  ";
-    let resolve!: (response: OptimizeResponse) => void;
-    const writeText = vi.fn((value) => {
-      text = value;
-    });
-    const controller = createClipboardController({
-      clipboard: { readText: () => text, writeText },
-      optimize: () =>
-        new Promise((r) => {
-          resolve = r;
-        }),
-    });
-    const pending = controller.optimize(text);
-    expect(() => controller.copy("同时复制")).toThrow("正在处理");
-    await expect(controller.optimize()).rejects.toThrow("正在处理");
-    text = "new copy";
-    resolve(result("output"));
-    expect(await pending).toMatchObject({
-      source: "  source  ",
-      clipboardUpdated: false,
-    });
-    expect(text).toBe("new copy");
-    expect(writeText).not.toHaveBeenCalled();
-  });
+  it.each(["new copy", ""])(
+    "overwrites the clipboard after optimization and undoes to its contents before the write (%j)",
+    async (clipboardBeforeWrite) => {
+      let text = "  source  ";
+      let resolve!: (response: OptimizeResponse) => void;
+      const writeText = vi.fn((value) => {
+        text = value;
+      });
+      const controller = createClipboardController({
+        clipboard: { readText: () => text, writeText },
+        optimize: () =>
+          new Promise((r) => {
+            resolve = r;
+          }),
+      });
+      const pending = controller.optimize("editor prompt");
+      expect(() => controller.copy("同时复制")).toThrow("正在处理");
+      await expect(controller.optimize("another prompt")).rejects.toThrow(
+        "正在处理",
+      );
+      text = clipboardBeforeWrite;
+      resolve(result("output"));
+      const { operationId, response } = await pending;
+      expect(response.optimized).toBe("output");
+      expect(writeText).toHaveBeenCalledExactlyOnceWith("output");
+      expect(text).toBe("output");
+      expect(controller.undo(operationId)).toMatchObject({
+        restored: true,
+        text: clipboardBeforeWrite,
+      });
+      expect(text).toBe(clipboardBeforeWrite);
+    },
+  );
   it("restores exact whitespace and refuses stale undo or changed clipboard", async () => {
     let text = "  source  ";
     const controller = createClipboardController({
@@ -105,7 +113,7 @@ describe("clipboard ownership", () => {
       },
       optimize: async () => result("output"),
     });
-    const first = await controller.optimize();
+    const first = await controller.optimize("prompt");
     expect(controller.undo(first.operationId + 1)).toMatchObject({
       restored: false,
       conflict: true,
@@ -121,14 +129,5 @@ describe("clipboard ownership", () => {
       restored: true,
       text: "  source  ",
     });
-  });
-  it("rejects a source changed before the operation starts", async () => {
-    const optimize = vi.fn();
-    const controller = createClipboardController({
-      clipboard: { readText: () => "current", writeText: vi.fn() },
-      optimize,
-    });
-    await expect(controller.optimize("old")).rejects.toThrow("剪贴板已变化");
-    expect(optimize).not.toHaveBeenCalled();
   });
 });

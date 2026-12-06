@@ -442,24 +442,21 @@ function loginFromTray(): void {
     .catch((error) => notify("Trae 登录未完成", userMessage(error)));
 }
 
-async function optimizeClipboardWithFeedback(expectedSource: string) {
-  if (!clipboardController) throw new Error("应用尚未准备完成。");
+async function optimizeAndCopy(input: unknown, fromClipboard: boolean) {
   try {
-    const result = await runExclusive(() =>
-      clipboardController!.optimize(expectedSource),
-    );
+    const result = await runExclusive(() => {
+      if (!clipboardController) throw new Error("应用尚未准备完成。");
+      if (fromClipboard && clipboard.readText() !== input)
+        throw new TypeError("剪贴板已变化，请重新触发优化。");
+      return clipboardController.optimize(input);
+    });
     rebuildTrayMenu();
-    notify(
-      "精炼台",
-      result.clipboardUpdated
-        ? "已优化并更新剪贴板。"
-        : "优化完成；剪贴板已有新内容，未覆盖。",
-    );
+    if (fromClipboard) notify("精炼台", "已优化并更新剪贴板。");
     return result;
   } catch (error) {
     const message = userMessage(error);
-    notify("剪贴板未修改", message);
-    throw new Error(message);
+    if (fromClipboard) notify("剪贴板未修改", message);
+    throw new Error(message, { cause: error });
   }
 }
 
@@ -621,13 +618,9 @@ function setupIpc(): void {
       (token) => traeAuth!.checkToken(token),
     ),
   );
-  handle(IPC_CHANNELS.optimizerOptimize, async (_event, input: unknown) => {
-    try {
-      return await runExclusive(() => optimizeWithWebAuth(input));
-    } catch (error) {
-      throw new Error(userMessage(error));
-    }
-  });
+  handle(IPC_CHANNELS.optimizerOptimize, (_event, input: unknown) =>
+    optimizeAndCopy(input, false),
+  );
   handle(
     IPC_CHANNELS.thinkingCopy,
     (_event, input: unknown, methodId: unknown) => {
@@ -668,7 +661,7 @@ function setupIpc(): void {
   });
   handle(IPC_CHANNELS.clipboardOptimize, (_event, input: unknown) => {
     validateInput(input);
-    return optimizeClipboardWithFeedback(input as string);
+    return optimizeAndCopy(input, true);
   });
   handle(IPC_CHANNELS.clipboardUndo, (_event, operationId: unknown) => {
     if (

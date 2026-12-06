@@ -69,7 +69,7 @@ const detailRetry = element<HTMLButtonElement>("#detail-retry");
 
 type ResultOrigin = { source: string; output: string };
 type UndoEntry = {
-  kind: "editor" | "clipboard" | "draft";
+  kind: "clipboard" | "draft";
   text: string;
   output?: string;
   operationId?: number;
@@ -341,14 +341,13 @@ function setEditorValue(value: string) {
 function applyOptimization(
   source: string,
   response: OptimizeResponse,
-  undoKind: UndoEntry["kind"],
-  operationId?: number,
-  processingSource = source,
-  previousOrigin: ResultOrigin | null = null,
+  operationId: number,
+  processingSource: string,
+  previousOrigin: ResultOrigin | null,
 ) {
   stopRefreshAnimation();
   state.undo = {
-    kind: undoKind,
+    kind: "clipboard",
     text: source,
     output: response.optimized,
     operationId,
@@ -357,7 +356,7 @@ function applyOptimization(
   state.lastResult = { source: processingSource, output: response.optimized };
   setEditorValue(response.optimized);
   setMode("undo");
-  showToast("优化完成", "ready");
+  showToast("优化完成，已复制到剪贴板", "ready");
   if (!state.settingsOpen && !state.methodOpen && !state.detailOpen)
     editor.focus();
   const end = editor.value.length;
@@ -387,34 +386,22 @@ async function optimizeEditor(clipboardSource?: string) {
   showToast("正在优化…", "neutral", true);
   startRefreshAnimation(source);
   try {
-    const clipboardResult =
+    const { response, operationId } =
       clipboardSource !== undefined
         ? await bridge.clipboard.optimize(clipboardSource)
-        : null;
-    const response =
-      clipboardResult?.response ?? (await bridge.optimizer.optimize(source));
+        : await bridge.optimizer.optimize(source);
+    state.lastRetry = null;
     if (revision !== state.revision) {
-      showToast("编辑内容已变化，未替换当前草稿。", "neutral", true);
+      showToast("优化结果已复制到剪贴板，当前草稿已保留。", "ready", true);
       return;
     }
     applyOptimization(
       previousDraft || source,
       response,
-      clipboardResult?.clipboardUpdated ? "clipboard" : "editor",
-      clipboardResult?.operationId,
+      operationId,
       source,
       previousOrigin,
     );
-    state.lastRetry = null;
-    if (clipboardResult) {
-      showToast(
-        clipboardResult.clipboardUpdated
-          ? "优化完成，已更新剪贴板"
-          : "优化完成；剪贴板已有新内容，未覆盖",
-        "ready",
-        !clipboardResult.clipboardUpdated,
-      );
-    }
   } catch (error) {
     showToast(errorMessage(error), "error", true);
   } finally {

@@ -387,24 +387,19 @@ export function createClipboardController(dependencies: {
       undoEntry = { source, output: text, operationId };
       return { operationId };
     },
-    async optimize(expectedSource?: string): Promise<ClipboardOptimizeResult> {
+    async optimize(input: unknown): Promise<ClipboardOptimizeResult> {
       if (running) throw new Error("正在处理另一项优化，请稍候。");
-      const source = dependencies.clipboard.readText();
-      if (expectedSource !== undefined && source !== expectedSource)
-        throw new TypeError("剪贴板已变化，请重新触发优化。");
-      const validated = validateInput(source);
+      const validated = validateInput(input);
       running = true;
-      const operationId = ++sequence;
       try {
         const response = await dependencies.optimize(validated);
         if (!response.optimized.trim() || response.optimized.length > 10_000)
           throw new RangeError("优化结果长度无效。");
-        const clipboardUpdated = dependencies.clipboard.readText() === source;
-        if (clipboardUpdated) {
-          dependencies.clipboard.writeText(response.optimized);
-          undoEntry = { source, output: response.optimized, operationId };
-        }
-        return { source, response, operationId, clipboardUpdated };
+        const source = dependencies.clipboard.readText();
+        dependencies.clipboard.writeText(response.optimized);
+        const operationId = ++sequence;
+        undoEntry = { source, output: response.optimized, operationId };
+        return { response, operationId };
       } finally {
         running = false;
       }

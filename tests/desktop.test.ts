@@ -255,8 +255,7 @@ describe("clipboard optimization", () => {
       optimize: vi.fn(async () => response("请定位并修复登录问题。")),
     });
 
-    const result = await controller.optimize();
-    expect(result.source).toBe("修复登录");
+    const result = await controller.optimize(clipboardText);
     expect(clipboardText).toBe("请定位并修复登录问题。");
     expect(controller.canUndo()).toBe(true);
     expect(controller.undo()).toEqual({
@@ -280,7 +279,7 @@ describe("clipboard optimization", () => {
           throw new Error("upstream failed");
         }),
       });
-      await expect(controller.optimize()).rejects.toThrow();
+      await expect(controller.optimize(original)).rejects.toThrow();
       expect(writeText).not.toHaveBeenCalled();
       expect(clipboardText).toBe(original);
       expect(controller.canUndo()).toBe(false);

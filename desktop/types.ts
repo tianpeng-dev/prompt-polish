@@ -59,10 +59,8 @@ export type SettingsSnapshot = {
 };
 
 export type ClipboardOptimizeResult = {
-  source: string;
   response: OptimizeResponse;
   operationId: number;
-  clipboardUpdated: boolean;
 };
 
 export type ClipboardUndoResult = {
@@ -83,7 +81,7 @@ export type ClipboardCopyResult = { operationId: number };
 export type DesktopBridge = {
   optimizer: {
     health(): Promise<TraeHealth>;
-    optimize(input: string): Promise<OptimizeResponse>;
+    optimize(input: string): Promise<ClipboardOptimizeResult>;
   };
   thinking: {
     copy(input: string, methodId: string): Promise<ThinkingCopyResult>;
