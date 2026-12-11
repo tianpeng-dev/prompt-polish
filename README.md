@@ -1,5 +1,7 @@
 # PromptPolish
 
+> **项目已停止维护并归档。** PromptPolish 不再发布新版本、修复问题或跟进 Trae 服务变更。现有源码和 [历史版本](https://github.com/tianpeng-dev/prompt-polish/releases) 仍可查阅和下载。
+
 PromptPolish 是一款轻量的 macOS 菜单栏与 Windows 系统托盘提示词工具。“优化”调用 Trae 并原位替换正文；打开“思考方法”，点击任意方法即可将组合后的提示词复制到剪贴板，编辑器正文保持不变。
 
 当前源码版本为 1.4.2。应用安装名称“精炼台”、`JingLianTai-*` 文件名、Bundle ID、登录凭据与设置保持兼容。界面采用 Stitch 设计的紧凑深色风格。
